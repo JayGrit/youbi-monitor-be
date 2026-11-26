@@ -23,9 +23,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @Service
 public class OperatorDiagnosticsService {
@@ -88,8 +91,54 @@ public class OperatorDiagnosticsService {
     }
 
     public Map<String, Object> getDiagnostics(String opId) {
-        return allItems(repositoryService.listOperatorDiagnostics(TextSupport.text(opId)).stream()
-                .map(this::diagnosticJson).toList());
+        String taskOpId = TextSupport.text(opId);
+        List<DiagnosticArtifactRecord> rows = repositoryService.listOperatorDiagnostics(taskOpId);
+        Pattern attemptPath = Pattern.compile("/diagnostics/[^/]+/[^/]+/[0-9]{8}/"
+                + Pattern.quote(taskOpId) + "/([0-9a-f]{32})/[^/]+$");
+        Map<Long, String> attemptIds = new HashMap<>();
+        Map<String, Integer> attemptNumbers = new LinkedHashMap<>();
+
+        // Number archived attempts by their earliest diagnostic, keeping the existing response order.
+        rows.stream()
+                .sorted(Comparator.comparing(DiagnosticArtifactRecord::createdAt,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(DiagnosticArtifactRecord::id))
+                .forEach(row -> {
+                    String attemptId = archiveAttemptId(row.screenshotUrl(), attemptPath);
+                    if (attemptId == null) {
+                        attemptId = archiveAttemptId(row.htmlUrl(), attemptPath);
+                    }
+                    if (attemptId != null) {
+                        attemptIds.put(row.id(), attemptId);
+                        attemptNumbers.putIfAbsent(attemptId, attemptNumbers.size() + 1);
+                    }
+                });
+
+        return allItems(rows.stream().map(row -> {
+            String attemptId = attemptIds.get(row.id());
+            Map<String, Object> result = diagnosticJson(row);
+            result.put("archiveAttemptId", attemptId);
+            result.put("archiveAttemptNumber", attemptNumbers.get(attemptId));
+            return result;
+        }).toList());
+    }
+
+    private String archiveAttemptId(String url, Pattern attemptPath) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        try {
+            String path = URI.create(url).getPath();
+            if (path != null) {
+                var match = attemptPath.matcher(path);
+                if (match.find()) {
+                    return match.group(1);
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Older diagnostic URLs may not have a usable archive path.
+        }
+        return null;
     }
 
     private Map<String, Object> allItems(List<?> items) {
