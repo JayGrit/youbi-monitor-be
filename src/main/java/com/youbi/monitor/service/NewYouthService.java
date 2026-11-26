@@ -81,6 +81,8 @@ public class NewYouthService {
                                 NULLIF(bv_podcast.title, ''), current_data.bvid) AS title,
                        COALESCE(previous_data.view_count, 0) AS previous_views,
                        current_data.view_count AS current_views,
+                       COALESCE(podcast.is_charging_video, bv_podcast.is_charging_video, 0) AS is_charging_video,
+                       COALESCE(podcast.charging_amount_yuan, bv_podcast.charging_amount_yuan, 0) AS charging_amount_yuan,
                        COALESCE(inventory.published_at, publish_stage.completed_at,
                                 uploader.scheduled_publish_at, uploader.completed_at) AS published_at
                 FROM (
@@ -121,7 +123,8 @@ public class NewYouthService {
                     ON inventory.uploader_account_id = ? AND inventory.bvid = current_data.bvid
                 """, (rs, ignored) -> new VideoGrowth(rs.getString("task_id"), rs.getString("bvid"),
                 cleanTitle(rs.getString("title")), rs.getLong("previous_views"), rs.getLong("current_views"),
-                rs.getTimestamp("published_at") == null ? null : rs.getTimestamp("published_at").toLocalDateTime()),
+                rs.getTimestamp("published_at") == null ? null : rs.getTimestamp("published_at").toLocalDateTime(),
+                rs.getBoolean("is_charging_video"), rs.getInt("charging_amount_yuan")),
                 accountId, end.id(), accountId, start.id(), accountId);
         return buildPie(startSlot, endSlot, rows);
     }
@@ -149,6 +152,8 @@ public class NewYouthService {
             slice.put("currentViews", row.currentViews());
             slice.put("publishedAt", row.publishedAt() == null ? null : row.publishedAt().toString());
             slice.put("ageGroup", ageGroup);
+            slice.put("isChargingVideo", row.isChargingVideo());
+            slice.put("chargingAmountYuan", row.chargingAmountYuan());
             slices.add(slice);
         });
         List<Map<String, Object>> groups = new ArrayList<>();
@@ -226,7 +231,12 @@ public class NewYouthService {
     record Run(long id, LocalDateTime slot) {}
 
     record VideoGrowth(String taskId, String bvid, String title, long previousViews, long currentViews,
-                       LocalDateTime publishedAt) {
+                       LocalDateTime publishedAt, boolean isChargingVideo, int chargingAmountYuan) {
+        VideoGrowth(String taskId, String bvid, String title, long previousViews, long currentViews,
+                    LocalDateTime publishedAt) {
+            this(taskId, bvid, title, previousViews, currentViews, publishedAt, false, 0);
+        }
+
         long growth() { return currentViews - previousViews; }
     }
 }
