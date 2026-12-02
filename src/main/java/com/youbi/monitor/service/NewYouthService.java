@@ -3,6 +3,7 @@ package com.youbi.monitor.service;
 import com.youbi.monitor.repository.MonitorRepository;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
@@ -41,6 +42,7 @@ public class NewYouthService {
         response.put("followerCount", account == null ? null : account.followerCount());
         response.put("chargeCount", account == null ? null : account.chargeCount());
         if (account == null) {
+            response.put("todayRevenue", null);
             response.put("previousHour", emptyPie(hour.minusHours(1), hour));
             response.put("today", emptyPie(midnight, hour));
             response.put("followers", List.of());
@@ -48,6 +50,12 @@ public class NewYouthService {
         }
 
         long accountId = account.id();
+        BigDecimal todayRevenue = repository.query("""
+                SELECT estimated_revenue FROM backupper_bilibili_daily_revenue
+                WHERE uploader_account_id = ? AND revenue_day = ?
+                """, (rs, ignored) -> rs.getBigDecimal("estimated_revenue"), accountId,
+                java.sql.Date.valueOf(now.toLocalDate())).stream().findFirst().orElse(null);
+        response.put("todayRevenue", todayRevenue);
         Map<LocalDateTime, Run> runs = new HashMap<>();
         repository.query("""
                 SELECT id, scheduled_slot FROM product_podcast_web_run
