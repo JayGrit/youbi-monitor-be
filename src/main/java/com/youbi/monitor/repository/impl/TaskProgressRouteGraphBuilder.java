@@ -85,7 +85,9 @@ class TaskProgressRouteGraphBuilder extends MonitorRepositorySqlSupport {
         }
 
         List<RouteConfigNode> snapshotNodes = repository.query("""
-                SELECT node.stage_name, node.sub_stage, node.stage_order,
+                SELECT node.stage_name, node.sub_stage,
+                       CASE WHEN node.task_type = 'podcast' THEN COALESCE(type_stage.stage_order, node.stage_order)
+                            ELSE node.stage_order END AS stage_order,
                        COALESCE(NULLIF(type_stage.remark, ''), '') AS label
                 FROM distributor_task_route_nodes node
                 LEFT JOIN distributor_type_stages type_stage
@@ -93,7 +95,7 @@ class TaskProgressRouteGraphBuilder extends MonitorRepositorySqlSupport {
                  AND type_stage.stage_name = node.stage_name
                  AND type_stage.sub_stage = node.sub_stage
                 WHERE node.task_id = ?
-                ORDER BY node.stage_order, node.stage_name, node.sub_stage
+                ORDER BY stage_order, node.stage_name, node.sub_stage
                 """, (rs, rowNum) -> new RouteConfigNode(
                 rs.getString("stage_name"), rs.getString("sub_stage"), rs.getInt("stage_order"), rs.getString("label")
         ), taskId);
