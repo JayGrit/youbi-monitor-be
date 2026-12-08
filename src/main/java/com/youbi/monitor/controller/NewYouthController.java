@@ -2,6 +2,7 @@ package com.youbi.monitor.controller;
 
 import com.youbi.monitor.service.NewYouthService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -15,7 +16,7 @@ public class NewYouthController {
     }
 
     @GetMapping("/api/newyouth/overview")
-    public Map<String, Object> overview() {
-        return service.overview();
+    public Map<String, Object> overview(@RequestParam(defaultValue = "newyouth") String topic) {
+        return service.overview(topic);
     }
 }
