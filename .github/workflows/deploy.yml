@@ -93,6 +93,10 @@ jobs:
             -e "YDBI_MONITOR_UPLOAD_WORK_DIR=/work/monitor-be/uploads"
           )
 
+          if [ -f /etc/youbi/monitor-be-netdisk.env ]; then
+            DOCKER_ENV_ARGS+=(--env-file /etc/youbi/monitor-be-netdisk.env)
+          fi
+
           docker rm -f monitor-be-candidate || true
           docker run -d \
             --name monitor-be-candidate \
