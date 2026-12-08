@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -58,6 +59,8 @@ public class AliDriveService {
     private final IAliDriveRepositoryService repositoryService;
     private final HttpClient httpClient;
     private final String topic;
+    private final String backupperBase;
+    private final String netdiskToken;
     private final Path workDir;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -78,7 +81,9 @@ public class AliDriveService {
             IAliDriveRepositoryService repositoryService,
             @Value("${youbi.alidrive.topic:default}") String topic,
             @Value("${youbi.alidrive.refresh-token}") String refreshToken,
-            @Value("${youbi.alidrive.work-dir}") String workDir
+            @Value("${youbi.alidrive.work-dir}") String workDir,
+            @Value("${NETDISK_BACKUPPER_BASE:}") String backupperBase,
+            @Value("${NETDISK_INTERNAL_TOKEN:}") String netdiskToken
     ) {
         if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
             Security.addProvider(new BouncyCastleProvider());
@@ -91,10 +96,17 @@ public class AliDriveService {
                 .build();
         this.topic = firstText(topic, "default");
         this.workDir = Path.of(workDir).toAbsolutePath().normalize();
-        this.refreshToken = initialRefreshToken(refreshToken);
+        this.backupperBase = backupperBase.strip().replaceAll("/+$", "");
+        this.netdiskToken = netdiskToken;
+        if (this.backupperBase.isBlank()) {
+            this.refreshToken = initialRefreshToken(refreshToken);
+        }
     }
 
     public Map<String, Object> me() throws IOException, InterruptedException {
+        if (!backupperBase.isBlank()) {
+            return objectMapper.convertValue(backupper("me", null), MAP_TYPE);
+        }
         ensureToken();
         return Map.of(
                 "userId", userId,
@@ -106,6 +118,10 @@ public class AliDriveService {
     }
 
     public Map<String, Object> list(String path) throws IOException, InterruptedException {
+        if (!backupperBase.isBlank()) {
+            String query = URLEncoder.encode(normalizeRemotePath(path), StandardCharsets.UTF_8);
+            return objectMapper.convertValue(backupper("compat/list?path=" + query, null), MAP_TYPE);
+        }
         String normalizedPath = normalizeRemotePath(path);
         String parentFileId = "root";
         if (!"/".equals(normalizedPath)) {
@@ -133,6 +149,9 @@ public class AliDriveService {
     }
 
     public AliDriveTransferResult upload(AliDriveUploadRequest request) throws IOException, InterruptedException {
+        if (!backupperBase.isBlank()) {
+            return objectMapper.treeToValue(backupper("compat/upload", request), AliDriveTransferResult.class);
+        }
         Path localPath = Path.of(required(request.localPath(), "localPath")).toAbsolutePath().normalize();
         if (!Files.isRegularFile(localPath) || Files.size(localPath) == 0) {
             throw new IOException("Local file does not exist or is empty: " + localPath);
@@ -178,6 +197,9 @@ public class AliDriveService {
     }
 
     public AliDriveTransferResult download(AliDriveDownloadRequest request) throws IOException, InterruptedException {
+        if (!backupperBase.isBlank()) {
+            return objectMapper.treeToValue(backupper("compat/download", request), AliDriveTransferResult.class);
+        }
         JsonNode meta = resolveDownloadMeta(request);
         validateDownloadMeta(meta);
 
@@ -216,6 +238,9 @@ public class AliDriveService {
     }
 
     public AliDrivePreflightResult preflight(AliDriveDownloadRequest request) throws IOException, InterruptedException {
+        if (!backupperBase.isBlank()) {
+            return objectMapper.treeToValue(backupper("compat/preflight", request), AliDrivePreflightResult.class);
+        }
         JsonNode meta = resolveDownloadMeta(request);
         validateDownloadMeta(meta);
 
@@ -248,6 +273,27 @@ public class AliDriveService {
                 probe.downloadHost(),
                 safeRaw(meta)
         );
+    }
+
+    private JsonNode backupper(String endpoint, Object payload) throws IOException, InterruptedException {
+        if (netdiskToken.isBlank()) {
+            throw new IOException("Backupper netdisk token is missing");
+        }
+        Duration timeout = endpoint.endsWith("download") || endpoint.endsWith("upload")
+                ? Duration.ofMinutes(30) : Duration.ofMinutes(3);
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                        URI.create(backupperBase + "/api/netdisk/alidrive/" + endpoint))
+                .timeout(timeout)
+                .header("Authorization", "Bearer " + netdiskToken);
+        if (payload != null) {
+            request.header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)));
+        }
+        HttpResponse<String> response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() / 100 != 2) {
+            throw new IOException("Backupper AliDrive request failed with HTTP " + response.statusCode());
+        }
+        return readJson(response.body());
     }
 
     private JsonNode resolveDownloadMeta(AliDriveDownloadRequest request) throws IOException, InterruptedException {
