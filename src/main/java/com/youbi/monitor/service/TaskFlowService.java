@@ -206,6 +206,7 @@ public class TaskFlowService {
                 addLimitedTable(tables, "product_blessing", taskId, "task_id", "id");
             }
             case "publisher" -> {
+                addLimitedTable(tables, "product_literature_preview_subtitle", taskId, "task_id", "language");
                 addLimitedTable(tables, "publisher_jobs", taskId, "task_id", "job_order, id");
                 addLimitedTable(tables, "operator_task", taskId, "task_id", "created_at DESC, id DESC");
                 addLimitedTable(tables, "publisher_result", taskId, "task_id", "task_id");
