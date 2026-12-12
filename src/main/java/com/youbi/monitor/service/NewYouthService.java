@@ -24,6 +24,56 @@ public class NewYouthService {
         this.repository = repository;
     }
 
+    public List<Map<String, Object>> chargingVideos(String decision, int page) {
+        return repository.query("""
+                SELECT p.task_id,p.title,p.bilibili_video_url,p.charging_amount_yuan,
+                       c.task_id AS conversion_id,s.status,s.error_message,
+                       CASE WHEN p.charging_decision='pending' AND c.task_id IS NULL THEN
+                           CASE WHEN a.audit_status IS NULL OR a.audit_status <> 'success' THEN '稿件尚未确认过审'
+                                WHEN d.charge_amount_yuan <> 6 THEN '当前文稿动态不是 6 元档'
+                                WHEN p.is_charging_video THEN '历史视频的充电状态需要核对'
+                                WHEN netdisk.task_id IS NULL THEN '缺少有效的文稿网盘分享' END
+                       END AS blocked
+                FROM product_podcast p
+                JOIN task t ON t.id=p.task_id AND t.task_type='podcast'
+                JOIN product_podcast_bilibili_dynamic d ON d.task_id=p.task_id
+                  AND d.topic='newyouth' AND d.is_current=1 AND d.kind='manuscript'
+                  AND d.lifecycle_status='published' AND d.visibility_type='charge'
+                LEFT JOIN product_podcast_bilibili_audit a ON a.task_id=p.task_id AND a.bvid=p.bilibili_video_url
+                LEFT JOIN product_podcast_document_netdisk netdisk ON netdisk.task_id=p.task_id
+                  AND netdisk.netdisk_type='baidupan' AND netdisk.status='valid' AND netdisk.expires_at>NOW()
+                LEFT JOIN product_podcast_charging_conversion c ON c.podcast_task_id=p.task_id
+                LEFT JOIN distributor_task_stages s ON s.task_id=c.task_id
+                  AND s.stage_name='publisher' AND s.sub_stage='convert_charging_video'
+                WHERE p.charging_decision=? AND NULLIF(p.bilibili_video_url,'') IS NOT NULL
+                ORDER BY t.created_at DESC,p.task_id DESC LIMIT 20 OFFSET ?
+                """, (rs, ignored) -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("taskId", rs.getString("task_id"));
+            item.put("title", rs.getString("title"));
+            item.put("bvid", rs.getString("bilibili_video_url"));
+            item.put("amountYuan", rs.getInt("charging_amount_yuan"));
+            item.put("conversionId", rs.getString("conversion_id"));
+            item.put("status", rs.getString("status"));
+            item.put("error", rs.getString("error_message"));
+            item.put("blocked", rs.getString("blocked"));
+            return item;
+        }, decision, Math.max(0L, (long) page) * 20);
+    }
+
+    public List<Map<String, Object>> chargingSubtitles(String taskId) {
+        return repository.query("""
+                SELECT cue.start_time,cue.end_time,COALESCE(cue.chinese_text,'') AS chinese_text
+                FROM whisper_asr_segment cue
+                WHERE cue.task_id=? AND EXISTS (
+                    SELECT 1 FROM product_podcast_bilibili_dynamic d
+                    WHERE d.task_id=cue.task_id AND d.topic='newyouth' AND d.kind='manuscript')
+                ORDER BY cue.item_index
+                """, (rs, ignored) -> Map.<String, Object>of(
+                "startMs", rs.getLong("start_time"), "endMs", rs.getLong("end_time"),
+                "text", rs.getString("chinese_text")), taskId);
+    }
+
     public Map<String, Object> overview(String topic) {
         LocalDateTime now = LocalDateTime.now(SHANGHAI);
         LocalDateTime hour = now.withMinute(0).withSecond(0).withNano(0);
