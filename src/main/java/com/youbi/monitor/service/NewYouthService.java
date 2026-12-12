@@ -36,11 +36,11 @@ public class NewYouthService {
                        END AS blocked
                 FROM product_podcast p
                 JOIN task t ON t.id=p.task_id AND t.task_type='podcast'
-                JOIN product_podcast_bilibili_dynamic d ON d.task_id=p.task_id
+                JOIN product_podcast_bilibili_dynamic d ON d.task_id=p.task_id COLLATE utf8mb4_general_ci
                   AND d.topic='newyouth' AND d.is_current=1 AND d.kind='manuscript'
                   AND d.lifecycle_status='published' AND d.visibility_type='charge'
-                LEFT JOIN product_podcast_bilibili_audit a ON a.task_id=p.task_id AND a.bvid=p.bilibili_video_url
-                LEFT JOIN product_podcast_document_netdisk netdisk ON netdisk.task_id=p.task_id
+                LEFT JOIN product_podcast_bilibili_audit a ON a.task_id=p.task_id AND BINARY a.bvid=BINARY p.bilibili_video_url
+                LEFT JOIN product_podcast_document_netdisk netdisk ON netdisk.task_id=p.task_id COLLATE utf8mb4_general_ci
                   AND netdisk.netdisk_type='baidupan' AND netdisk.status='valid' AND netdisk.expires_at>NOW()
                 LEFT JOIN product_podcast_charging_conversion c ON c.podcast_task_id=p.task_id
                 LEFT JOIN distributor_task_stages s ON s.task_id=c.task_id
@@ -67,7 +67,7 @@ public class NewYouthService {
                 FROM whisper_asr_segment cue
                 WHERE cue.task_id=? AND EXISTS (
                     SELECT 1 FROM product_podcast_bilibili_dynamic d
-                    WHERE d.task_id=cue.task_id AND d.topic='newyouth' AND d.kind='manuscript')
+                    WHERE d.task_id=cue.task_id COLLATE utf8mb4_general_ci AND d.topic='newyouth' AND d.kind='manuscript')
                 ORDER BY cue.item_index
                 """, (rs, ignored) -> Map.<String, Object>of(
                 "startMs", rs.getLong("start_time"), "endMs", rs.getLong("end_time"),
