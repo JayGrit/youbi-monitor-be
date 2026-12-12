@@ -79,11 +79,14 @@ public class NewYouthService {
         LocalDateTime hour = now.withMinute(0).withSecond(0).withNano(0);
         LocalDateTime midnight = now.toLocalDate().atStartOfDay();
         Account account = repository.query("""
-                SELECT id, bilibili_uid, subscribers, bilibili_total_charge_count FROM uploader_account
+                SELECT id, bilibili_uid, subscribers, bilibili_total_charge_count, bilibili_total_view_count
+                FROM uploader_account
                 WHERE platform = 'bilibili' AND topic = ? AND is_deprecated = 0
+                ORDER BY (bilibili_uid IS NULL OR bilibili_uid = ''), id
                 LIMIT 1
                 """, (rs, ignored) -> new Account(rs.getLong("id"), rs.getString("bilibili_uid"),
-                rs.getObject("subscribers", Long.class), rs.getObject("bilibili_total_charge_count", Long.class)),
+                rs.getObject("subscribers", Long.class), rs.getObject("bilibili_total_charge_count", Long.class),
+                rs.getObject("bilibili_total_view_count", Long.class)),
                 topic).stream().findFirst().orElse(null);
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -91,6 +94,7 @@ public class NewYouthService {
         response.put("accountId", account == null ? null : account.id());
         response.put("uid", account == null ? null : account.uid());
         response.put("followerCount", account == null ? null : account.followerCount());
+        response.put("viewCount", account == null ? null : account.viewCount());
         response.put("chargeCount", account == null ? null : account.chargeCount());
         if (account == null) {
             response.put("todayRevenue", null);
@@ -180,11 +184,13 @@ public class NewYouthService {
                     AND uploader.status = 'success'
                 LEFT JOIN product_podcast_web_video_inventory inventory
                     ON inventory.uploader_account_id = ? AND inventory.bvid = current_data.bvid
+                WHERE ? <> 'newyouthpod' OR previous_data.view_count IS NOT NULL
+                    OR inventory.published_at >= ?
                 """, (rs, ignored) -> new VideoGrowth(rs.getString("task_id"), rs.getString("bvid"),
                 cleanTitle(rs.getString("title")), rs.getLong("previous_views"), rs.getLong("current_views"),
                 rs.getTimestamp("published_at") == null ? null : rs.getTimestamp("published_at").toLocalDateTime(),
                 rs.getBoolean("is_charging_video"), rs.getInt("charging_amount_yuan")),
-                accountId, end.id(), accountId, start.id(), topic, topic, accountId);
+                accountId, end.id(), accountId, start.id(), topic, topic, accountId, topic, Timestamp.valueOf(startSlot));
         return buildPie(startSlot, endSlot, rows);
     }
 
@@ -285,7 +291,7 @@ public class NewYouthService {
         return !date.isBefore(today.minusDays(2)) ? "recent" : "earlier";
     }
 
-    private record Account(long id, String uid, Long followerCount, Long chargeCount) {}
+    private record Account(long id, String uid, Long followerCount, Long chargeCount, Long viewCount) {}
 
     record Run(long id, LocalDateTime slot) {}
 
